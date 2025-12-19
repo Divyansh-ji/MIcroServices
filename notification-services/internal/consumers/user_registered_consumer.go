@@ -1,23 +1,56 @@
 package consumers
 
 import (
+	"encoding/json"
 	"log"
+	"notifcation-services/internal/models"
+	"notifcation-services/internal/services"
+	"os"
 
 	"github.com/IBM/sarama"
 )
 
-func ConsumeUserRegistered(brokers []string) {
-	consumer, err := sarama.NewConsumer(brokers, nil)
+func ConsumeUserRegistered() {
+	broker := os.Getenv("KAFKA_BROKER")
+
+	consumer, err := sarama.NewConsumer([]string{broker}, nil)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("Error creating consumer:", err)
+	}
+	defer consumer.Close()
+
+	partitions, err := consumer.Partitions("user-registered")
+	if err != nil {
+		log.Fatal("Error getting partitions:", err)
 	}
 
-	part, err := consumer.ConsumePartition("user-registered", 0, sarama.OffsetNewest)
-	if err != nil {
-		log.Fatal(err)
+	log.Println("🚀 Notification Service Started. Waiting for events...")
+
+	for _, partition := range partitions {
+		pc, err := consumer.ConsumePartition("user-registered", partition, sarama.OffsetNewest)
+		if err != nil {
+			log.Fatal("Error consuming partition:", err)
+		}
+
+		go func(pc sarama.PartitionConsumer) {
+			defer pc.Close()
+
+			for msg := range pc.Messages() {
+				log.Println("📥 Received Event:", string(msg.Value))
+
+				var event models.User
+
+				if err := json.Unmarshal(msg.Value, &event); err != nil {
+					log.Println("❌ Error decoding event JSON:", err)
+					continue
+				}
+
+				// call notification service
+				services.EmailServices(event.Name, event.Email)
+			}
+		}(pc)
+
 	}
 
-	for msg := range part.Messages() {
-		log.Println("Received:", string(msg.Value))
-	}
+	select {} // block forever
 }

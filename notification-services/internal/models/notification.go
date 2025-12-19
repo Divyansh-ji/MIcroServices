@@ -8,3 +8,8 @@ type Notification struct {
 	Title      string
 	Message    string
 }
+type UserRegisteredEvent struct {
+	ID    uint   `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
